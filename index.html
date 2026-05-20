@@ -1,0 +1,1174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FaultScope — Fault Injection Debugger</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0a0c0f;
+  --bg2: #0f1218;
+  --bg3: #151a22;
+  --bg4: #1c2330;
+  --border: #1e2a38;
+  --border2: #263346;
+  --text: #e2e8f0;
+  --text2: #8892a4;
+  --text3: #4a5568;
+  --accent: #00d4ff;
+  --accent2: #0099cc;
+  --amber: #f59e0b;
+  --amber2: #d97706;
+  --red: #ef4444;
+  --red2: #dc2626;
+  --green: #22c55e;
+  --green2: #16a34a;
+  --purple: #a855f7;
+  --mono: 'JetBrains Mono', monospace;
+  --sans: 'Space Grotesk', sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ── SCANLINE OVERLAY ── */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,212,255,0.015) 2px, rgba(0,212,255,0.015) 4px);
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* ── HEADER ── */
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 32px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg2);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.logo-icon {
+  width: 32px; height: 32px;
+  border: 1.5px solid var(--accent);
+  border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  position: relative;
+  animation: logo-pulse 3s ease-in-out infinite;
+}
+.logo-icon::after {
+  content: '';
+  width: 8px; height: 8px;
+  background: var(--accent);
+  border-radius: 50%;
+  animation: logo-dot 3s ease-in-out infinite;
+}
+@keyframes logo-pulse { 0%,100%{box-shadow:0 0 0 0 rgba(0,212,255,0.4)} 50%{box-shadow:0 0 0 6px rgba(0,212,255,0)} }
+@keyframes logo-dot { 0%,100%{opacity:1} 50%{opacity:0.3} }
+.logo-text { font-size: 18px; font-weight: 700; letter-spacing: -0.5px; }
+.logo-text span { color: var(--accent); }
+.header-status {
+  display: flex; align-items: center; gap: 20px;
+  font-family: var(--mono); font-size: 11px; color: var(--text2);
+}
+.status-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 6px var(--green);
+  animation: blink 2s ease-in-out infinite;
+}
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+/* ── LAYOUT ── */
+.layout {
+  display: grid;
+  grid-template-columns: 260px 1fr 300px;
+  height: calc(100vh - 57px);
+}
+
+/* ── SIDEBAR ── */
+.sidebar {
+  background: var(--bg2);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.sidebar-section { padding: 16px; border-bottom: 1px solid var(--border); }
+.sidebar-label {
+  font-family: var(--mono); font-size: 10px; font-weight: 500;
+  color: var(--text3); text-transform: uppercase; letter-spacing: 1.5px;
+  margin-bottom: 10px;
+}
+.reg-list { display: flex; flex-direction: column; gap: 4px; }
+.reg-item {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.15s;
+  font-family: var(--mono); font-size: 12px;
+}
+.reg-item:hover { background: var(--bg3); border-color: var(--border2); }
+.reg-item.active { background: rgba(0,212,255,0.08); border-color: rgba(0,212,255,0.3); color: var(--accent); }
+.reg-item.crashed { color: var(--red); }
+.reg-item.crashed.active { background: rgba(239,68,68,0.08); border-color: rgba(239,68,68,0.3); }
+.reg-badge {
+  font-size: 10px; padding: 2px 6px; border-radius: 3px;
+  font-weight: 500;
+}
+.badge-clean { background: rgba(34,197,94,0.15); color: var(--green); }
+.badge-crash { background: rgba(239,68,68,0.15); color: var(--red); }
+.badge-warn  { background: rgba(245,158,11,0.15); color: var(--amber); }
+
+.nav-items { display: flex; flex-direction: column; gap: 2px; }
+.nav-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; border-radius: 6px;
+  cursor: pointer; font-size: 13px; color: var(--text2);
+  transition: all 0.15s; border: 1px solid transparent;
+}
+.nav-item:hover { background: var(--bg3); color: var(--text); }
+.nav-item.active { background: var(--bg3); color: var(--text); border-color: var(--border2); }
+.nav-dot { width: 6px; height: 6px; border-radius: 50%; }
+
+/* ── MAIN PANEL ── */
+.main {
+  overflow-y: auto;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── TABS ── */
+.tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg2);
+  padding: 0 24px;
+  gap: 0;
+  flex-shrink: 0;
+}
+.tab {
+  padding: 12px 18px;
+  font-size: 12px; font-weight: 500;
+  color: var(--text3);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+.tab:hover { color: var(--text2); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* ── TAB PANELS ── */
+.tab-panel { display: none; flex: 1; padding: 24px; overflow-y: auto; }
+.tab-panel.active { display: block; }
+
+/* ── STEP CONTROLS ── */
+.step-controls {
+  display: flex; align-items: center; gap: 10px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg2);
+  flex-shrink: 0;
+}
+.ctrl-btn {
+  padding: 6px 14px; font-size: 12px; font-family: var(--sans);
+  border-radius: 5px; border: 1px solid var(--border2);
+  background: var(--bg3); color: var(--text2);
+  cursor: pointer; transition: all 0.15s; font-weight: 500;
+}
+.ctrl-btn:hover { background: var(--bg4); color: var(--text); border-color: var(--border2); }
+.ctrl-btn:disabled { opacity: 0.3; cursor: default; }
+.ctrl-btn.primary { background: rgba(0,212,255,0.1); color: var(--accent); border-color: rgba(0,212,255,0.3); }
+.ctrl-btn.primary:hover { background: rgba(0,212,255,0.2); }
+.progress-track {
+  flex: 1; height: 3px; background: var(--border);
+  border-radius: 2px; overflow: hidden;
+}
+.progress-fill {
+  height: 100%; background: var(--accent);
+  border-radius: 2px; transition: width 0.3s;
+  box-shadow: 0 0 8px var(--accent);
+  width: 0%;
+}
+.step-counter { font-family: var(--mono); font-size: 11px; color: var(--text3); white-space: nowrap; }
+.speed-wrap { display: flex; align-items: center; gap: 6px; }
+.speed-wrap label { font-size: 11px; color: var(--text3); font-family: var(--mono); }
+.speed-wrap input[type=range] {
+  width: 64px; accent-color: var(--accent);
+}
+
+/* ── CODE VIEWER ── */
+.code-viewer {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+.code-header {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 14px;
+  background: var(--bg3); border-bottom: 1px solid var(--border);
+  font-family: var(--mono); font-size: 11px; color: var(--text3);
+}
+.code-dot { width: 8px; height: 8px; border-radius: 50%; }
+.code-line {
+  display: flex; align-items: center; gap: 12px;
+  padding: 6px 14px;
+  font-family: var(--mono); font-size: 12px;
+  color: var(--text2);
+  border-bottom: 1px solid rgba(30,42,56,0.5);
+  transition: all 0.25s;
+  line-height: 1.5;
+}
+.code-line:last-child { border-bottom: none; }
+.code-line.active-line { background: rgba(245,158,11,0.08); color: #fbbf24; }
+.code-line.bp-line { background: rgba(239,68,68,0.08); color: #fca5a5; }
+.code-line.fi-line { background: rgba(0,212,255,0.06); color: var(--accent); }
+.line-num { min-width: 28px; color: var(--text3); font-size: 11px; text-align: right; }
+.line-arrow { width: 10px; flex-shrink: 0; }
+.line-badge {
+  font-size: 10px; padding: 2px 7px; border-radius: 3px;
+  font-weight: 600; margin-left: auto; white-space: nowrap;
+}
+.lbp { background: rgba(239,68,68,0.2); color: #fca5a5; }
+.lfi { background: rgba(0,212,255,0.12); color: var(--accent); }
+
+/* ── REGISTER VIEWER ── */
+.reg-viewer {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 14px 16px; margin-bottom: 16px;
+}
+.reg-viewer-title { font-size: 11px; color: var(--text3); font-family: var(--mono); margin-bottom: 10px; }
+.bit-grid { display: flex; gap: 2px; flex-wrap: wrap; margin-bottom: 8px; }
+.bit-cell {
+  width: 17px; height: 17px; border-radius: 3px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 9px; font-family: var(--mono); font-weight: 600;
+  border: 1px solid var(--border); background: var(--bg3); color: var(--text3);
+  transition: all 0.35s;
+}
+.bit-cell.one { background: rgba(0,212,255,0.12); border-color: rgba(0,212,255,0.3); color: var(--accent); }
+.bit-cell.flipped {
+  background: rgba(239,68,68,0.2); border-color: rgba(239,68,68,0.5); color: var(--red);
+  animation: bit-pop 0.5s ease;
+  box-shadow: 0 0 8px rgba(239,68,68,0.4);
+}
+@keyframes bit-pop { 0%,100%{transform:scale(1)} 40%{transform:scale(1.6)} }
+.reg-meta { font-family: var(--mono); font-size: 11px; color: var(--text2); }
+.reg-meta span { color: var(--accent); }
+.reg-meta .flipped-info { color: var(--red); }
+
+/* ── GDB LOG ── */
+.gdb-terminal {
+  background: var(--bg); border: 1px solid var(--border);
+  border-radius: 8px; overflow: hidden; margin-bottom: 16px;
+}
+.gdb-header {
+  padding: 8px 14px; background: var(--bg3);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--mono); font-size: 11px; color: var(--text3);
+  display: flex; align-items: center; gap: 8px;
+}
+.gdb-body {
+  padding: 10px 14px; font-family: var(--mono); font-size: 11px;
+  line-height: 1.9; max-height: 180px; overflow-y: auto;
+  color: var(--text2);
+}
+.gdb-cmd { color: var(--accent); }
+.gdb-ok { color: var(--green); }
+.gdb-bp { color: var(--red); }
+.gdb-inj { color: var(--amber); }
+
+/* ── MATRIX VIEW ── */
+.matrix-wrap {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 14px; margin-bottom: 16px;
+}
+.matrix-title { font-size: 11px; color: var(--text3); font-family: var(--mono); margin-bottom: 10px; }
+.matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 2px;
+}
+.m-cell {
+  aspect-ratio: 1;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 8px; font-family: var(--mono);
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 2px; color: var(--text3);
+  transition: all 0.3s;
+}
+.m-cell.computing { background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.4); color: var(--amber); }
+.m-cell.corrupted { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.4); color: var(--red); box-shadow: 0 0 6px rgba(239,68,68,0.3); }
+.m-cell.filled { background: rgba(0,212,255,0.05); border-color: rgba(0,212,255,0.15); color: var(--text2); }
+
+/* ── CALLOUT ── */
+.callout {
+  border-radius: 8px; padding: 12px 16px;
+  font-size: 13px; line-height: 1.6;
+  border-left: 3px solid var(--accent);
+  background: rgba(0,212,255,0.05);
+  color: var(--text2); margin-bottom: 16px;
+  animation: fade-in 0.3s ease;
+}
+.callout.warn { border-left-color: var(--amber); background: rgba(245,158,11,0.05); }
+.callout.danger { border-left-color: var(--red); background: rgba(239,68,68,0.05); }
+.callout.success { border-left-color: var(--green); background: rgba(34,197,94,0.05); }
+@keyframes fade-in { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:translateY(0)} }
+
+/* ── RIGHT PANEL ── */
+.right-panel {
+  background: var(--bg2);
+  border-left: 1px solid var(--border);
+  overflow-y: auto;
+  display: flex; flex-direction: column;
+}
+.rp-section { padding: 16px; border-bottom: 1px solid var(--border); }
+.rp-label { font-family: var(--mono); font-size: 10px; font-weight: 500; color: var(--text3); text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 10px; }
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat-card {
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 6px; padding: 10px 12px;
+}
+.stat-label { font-size: 10px; color: var(--text3); font-family: var(--mono); margin-bottom: 4px; }
+.stat-value { font-size: 18px; font-weight: 600; font-family: var(--mono); color: var(--text); }
+.stat-value.accent { color: var(--accent); }
+.stat-value.green { color: var(--green); }
+.stat-value.red { color: var(--red); }
+.stat-value.amber { color: var(--amber); }
+
+/* ── RESULTS TABLE (overview panel) ── */
+.results-table { width: 100%; border-collapse: collapse; }
+.results-table th {
+  text-align: left; font-family: var(--mono); font-size: 10px;
+  color: var(--text3); padding: 6px 10px;
+  border-bottom: 1px solid var(--border); font-weight: 500;
+  text-transform: uppercase; letter-spacing: 1px;
+}
+.results-table td {
+  padding: 7px 10px; font-family: var(--mono); font-size: 12px;
+  border-bottom: 1px solid rgba(30,42,56,0.5); color: var(--text2);
+}
+.results-table tr:last-child td { border-bottom: none; }
+.results-table tr:hover td { background: var(--bg3); }
+.fault-0 { color: var(--text3); }
+.fault-1 { color: var(--red); font-weight: 600; }
+.run-ok { color: var(--green); }
+.run-timeout { color: var(--amber); }
+
+/* ── PHASE TIMELINE (right panel) ── */
+.phase-list { display: flex; flex-direction: column; gap: 0; }
+.phase-item {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 8px 0; position: relative;
+}
+.phase-item:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 10px; top: 28px;
+  width: 1px; height: calc(100% - 4px);
+  background: var(--border);
+}
+.phase-dot {
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 1.5px solid var(--border2);
+  background: var(--bg3); flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 9px; font-family: var(--mono);
+  transition: all 0.3s; z-index: 1;
+}
+.phase-dot.done { background: rgba(34,197,94,0.15); border-color: var(--green); color: var(--green); }
+.phase-dot.current { background: rgba(0,212,255,0.15); border-color: var(--accent); color: var(--accent); box-shadow: 0 0 8px rgba(0,212,255,0.3); }
+.phase-dot.error { background: rgba(239,68,68,0.15); border-color: var(--red); color: var(--red); }
+.phase-text { flex: 1; padding-top: 1px; }
+.phase-name { font-size: 12px; font-weight: 500; color: var(--text); line-height: 1.4; }
+.phase-sub { font-size: 11px; color: var(--text3); margin-top: 1px; font-family: var(--mono); }
+
+/* ── OVERVIEW PANEL ── */
+.overview-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+.ov-card {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 16px;
+}
+.ov-card-title { font-size: 11px; color: var(--text3); font-family: var(--mono); margin-bottom: 8px; }
+.ov-card-value { font-size: 28px; font-weight: 700; font-family: var(--mono); }
+.ov-card-sub { font-size: 12px; color: var(--text2); margin-top: 4px; }
+
+.reg-overview-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.reg-ov-cell {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 6px; padding: 10px 8px; text-align: center;
+  cursor: pointer; transition: all 0.15s;
+}
+.reg-ov-cell:hover { border-color: var(--border2); }
+.reg-ov-cell.clean { border-color: rgba(34,197,94,0.3); background: rgba(34,197,94,0.05); }
+.reg-ov-cell.crashed-ov { border-color: rgba(239,68,68,0.3); background: rgba(239,68,68,0.05); }
+.reg-ov-name { font-family: var(--mono); font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.reg-ov-name.clean { color: var(--green); }
+.reg-ov-name.crashed-ov { color: var(--red); }
+.reg-ov-stat { font-size: 10px; color: var(--text3); font-family: var(--mono); }
+
+/* ── SCROLLBAR ── */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+/* ── TOOLTIP ── */
+.tooltip { position: relative; }
+.tooltip::after {
+  content: attr(data-tip);
+  position: absolute; bottom: 110%; left: 50%; transform: translateX(-50%);
+  background: var(--bg4); color: var(--text); font-size: 11px;
+  padding: 4px 8px; border-radius: 4px; white-space: nowrap;
+  border: 1px solid var(--border2); pointer-events: none;
+  opacity: 0; transition: opacity 0.15s;
+  font-family: var(--mono);
+}
+.tooltip:hover::after { opacity: 1; }
+
+/* ── RUN BADGE ── */
+.run-num-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 50%;
+  font-size: 11px; font-family: var(--mono); font-weight: 600;
+  background: var(--bg4); border: 1px solid var(--border2); color: var(--text2);
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon"><div></div></div>
+    <span class="logo-text">Fault<span>Scope</span></span>
+  </div>
+  <div class="header-status">
+    <div style="display:flex;align-items:center;gap:6px">
+      <div class="status-dot"></div>
+      <span>OpenOCD connected</span>
+    </div>
+    <span style="color:var(--border2)">|</span>
+    <span>ARM Cortex-M · JTAG</span>
+    <span style="color:var(--border2)">|</span>
+    <span id="hdr-run">Run 1 / 20</span>
+    <span style="color:var(--border2)">|</span>
+    <span id="hdr-reg">r0</span>
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-label">Registers</div>
+      <div class="reg-list" id="reg-list"></div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-label">Views</div>
+      <div class="nav-items">
+        <div class="nav-item active" onclick="switchView('debugger', this)">
+          <div class="nav-dot" style="background:var(--accent)"></div>
+          Step Debugger
+        </div>
+        <div class="nav-item" onclick="switchView('overview', this)">
+          <div class="nav-dot" style="background:var(--purple)"></div>
+          Campaign Overview
+        </div>
+      </div>
+    </div>
+    <div class="sidebar-section" style="flex:1">
+      <div class="sidebar-label">Info</div>
+      <div style="font-size:12px;color:var(--text3);line-height:1.6">
+        Target: <span style="color:var(--text2)">RP2040</span><br>
+        ELF: <span style="color:var(--text2)">matrix_fi.elf</span><br>
+        Runs: <span style="color:var(--text2)">20 per reg</span><br>
+        Timeout: <span style="color:var(--text2)">5.0s</span><br>
+        Reg len: <span style="color:var(--text2)">32 bit</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+
+    <!-- DEBUGGER VIEW -->
+    <div id="view-debugger">
+      <div class="tabs">
+        <div class="tab active" onclick="switchTab('code', this)">Source</div>
+        <div class="tab" onclick="switchTab('matrix', this)">Matrix C</div>
+        <div class="tab" onclick="switchTab('register', this)">Register</div>
+        <div class="tab" onclick="switchTab('gdblog', this)">GDB Log</div>
+      </div>
+
+      <div class="step-controls">
+        <button class="ctrl-btn" id="btn-prev" onclick="go(-1)" disabled>◀ Prev</button>
+        <button class="ctrl-btn primary" id="btn-next" onclick="go(1)">Next ▶</button>
+        <button class="ctrl-btn" id="btn-auto" onclick="toggleAuto()">▷ Auto</button>
+        <button class="ctrl-btn" onclick="resetRun()">↺ Reset</button>
+        <div class="progress-track"><div class="progress-fill" id="progress"></div></div>
+        <div class="speed-wrap">
+          <label>spd</label>
+          <input type="range" min="200" max="1400" value="700" step="100" id="spd">
+        </div>
+        <span class="step-counter" id="step-counter">0 / 12</span>
+      </div>
+
+      <div style="padding:20px;flex:1;overflow-y:auto">
+
+        <!-- CODE TAB -->
+        <div class="tab-panel active" id="panel-code">
+          <div class="code-viewer">
+            <div class="code-header">
+              <div class="code-dot" style="background:#ef4444"></div>
+              <div class="code-dot" style="background:#f59e0b"></div>
+              <div class="code-dot" style="background:#22c55e"></div>
+              <span style="margin-left:6px">main.cpp</span>
+            </div>
+            <div id="code-lines"></div>
+          </div>
+          <div class="callout" id="callout" style="display:none"></div>
+        </div>
+
+        <!-- MATRIX TAB -->
+        <div class="tab-panel" id="panel-matrix">
+          <div class="matrix-wrap">
+            <div class="matrix-title" id="mat-title">Matrix C[11×9] — result of A × B</div>
+            <div class="matrix-grid" id="mat-grid"></div>
+          </div>
+          <div class="callout" id="mat-callout" style="display:none"></div>
+        </div>
+
+        <!-- REGISTER TAB -->
+        <div class="tab-panel" id="panel-register">
+          <div class="reg-viewer">
+            <div class="reg-viewer-title" id="reg-title">r0 — waiting for bp#1</div>
+            <div class="bit-grid" id="bit-grid"></div>
+            <div class="reg-meta" id="reg-meta">CPU running — register changes every cycle</div>
+          </div>
+          <div class="callout" id="reg-callout" style="display:none"></div>
+        </div>
+
+        <!-- GDB LOG TAB -->
+        <div class="tab-panel" id="panel-gdblog">
+          <div class="gdb-terminal">
+            <div class="gdb-header">
+              <div class="code-dot" style="background:#ef4444"></div>
+              <div class="code-dot" style="background:#f59e0b"></div>
+              <div class="code-dot" style="background:#22c55e"></div>
+              <span style="margin-left:6px">arm-none-eabi-gdb — localhost:3333</span>
+            </div>
+            <div class="gdb-body" id="gdb-body">Waiting to start...<br></div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- OVERVIEW VIEW -->
+    <div id="view-overview" style="display:none;padding:24px;overflow-y:auto">
+      <div class="overview-grid">
+        <div class="ov-card">
+          <div class="ov-card-title">Total runs</div>
+          <div class="ov-card-value" style="color:var(--accent)">220</div>
+          <div class="ov-card-sub">11 registers × 20 runs</div>
+        </div>
+        <div class="ov-card">
+          <div class="ov-card-title">FAULT = 1</div>
+          <div class="ov-card-value" style="color:var(--red)">0</div>
+          <div class="ov-card-sub">0% detection rate</div>
+        </div>
+        <div class="ov-card">
+          <div class="ov-card-title">Timeouts</div>
+          <div class="ov-card-value" style="color:var(--amber)">10</div>
+          <div class="ov-card-sub">All from R7 (frame ptr)</div>
+        </div>
+        <div class="ov-card">
+          <div class="ov-card-title">Crashes</div>
+          <div class="ov-card-value" style="color:var(--purple)">1 reg</div>
+          <div class="ov-card-sub">R7 = frame pointer</div>
+        </div>
+      </div>
+
+      <div style="margin-bottom:16px">
+        <div class="rp-label" style="margin-bottom:12px">Register summary</div>
+        <div class="reg-overview-grid" id="reg-overview-grid"></div>
+      </div>
+
+      <div style="background:var(--bg2);border:1px solid var(--border);border-radius:8px;overflow:hidden">
+        <div style="padding:10px 14px;background:var(--bg3);border-bottom:1px solid var(--border);font-family:var(--mono);font-size:11px;color:var(--text3)">Run log — all registers</div>
+        <div style="overflow-x:auto">
+          <table class="results-table" id="results-table">
+            <thead>
+              <tr>
+                <th>Reg</th>
+                <th>Run 1</th><th>Run 2</th><th>Run 3</th><th>Run 4</th><th>Run 5</th>
+                <th>Run 6</th><th>Run 7</th><th>Run 8</th><th>Run 9</th><th>Run 10</th>
+                <th>Run 11</th><th>Run 12</th><th>Run 13</th><th>Run 14</th><th>Run 15</th>
+                <th>Run 16</th><th>Run 17</th><th>Run 18</th><th>Run 19</th><th>Run 20</th>
+              </tr>
+            </thead>
+            <tbody id="results-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="callout warn" style="margin-top:16px">
+        <strong style="color:var(--amber)">Finding:</strong> FAULT = 0 across all 200 working runs. The bit flip is not landing on the active multiply result — the compiler likely holds the critical value in a different register at the injection point. R7 crashes confirm it holds the frame pointer; corrupting it causes a hard fault before FAULT_CHECK is ever reached.
+      </div>
+    </div>
+
+  </main>
+
+  <!-- RIGHT PANEL -->
+  <aside class="right-panel">
+    <div class="rp-section">
+      <div class="rp-label">Run stats</div>
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-label">Run #</div>
+          <div class="stat-value accent" id="sp-run">1</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Phase</div>
+          <div class="stat-value" id="sp-phase" style="font-size:12px;padding-top:3px">—</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">FAULT</div>
+          <div class="stat-value" id="sp-fault">—</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Sum</div>
+          <div class="stat-value" id="sp-sum" style="font-size:13px;padding-top:2px">—</div>
+        </div>
+      </div>
+    </div>
+    <div class="rp-section">
+      <div class="rp-label">Bit target</div>
+      <div style="font-family:var(--mono);font-size:12px;color:var(--text2);line-height:1.8">
+        Reg: <span style="color:var(--accent)" id="sp-reg">r0</span><br>
+        Bit: <span style="color:var(--amber)" id="sp-bit">—</span><br>
+        Orig: <span style="color:var(--text)" id="sp-orig">—</span><br>
+        New: <span style="color:var(--red)" id="sp-new">—</span>
+      </div>
+    </div>
+    <div class="rp-section" style="flex:1">
+      <div class="rp-label">Execution phases</div>
+      <div class="phase-list" id="phase-list"></div>
+    </div>
+  </aside>
+
+</div>
+
+<script>
+const NRA=11,NCA=12,NCB=9,CORRECT_SUM=3972672;
+let a=[],b=[],cMat=[];
+let stepIdx=-1, autoTimer=null;
+let regVal=0, bitPos=0;
+let injectedSum=0, faultDetected=false;
+let corruptI=-1, corruptJ=-1;
+let history=[];
+let activeReg=0;
+
+const REGS = [
+  {name:'R0', crashed:false},
+  {name:'R1', crashed:false},
+  {name:'R2', crashed:false},
+  {name:'R3', crashed:false},
+  {name:'R4', crashed:false},
+  {name:'R5', crashed:false},
+  {name:'R6', crashed:false},
+  {name:'R7', crashed:true},
+  {name:'R8', crashed:false},
+  {name:'R9', crashed:false},
+  {name:'R10', crashed:false},
+];
+
+const CODE_LINES = [
+  {ln:'1',  text:'while(1) {',                      cls:''},
+  {ln:'2',  text:'  START_F_INJECT();',              cls:'bp', badge:'bp#1'},
+  {ln:'3',  text:'  // ── matrix multiply ──',       cls:''},
+  {ln:'4',  text:'  for(i=0; i<NRA; i++)',           cls:''},
+  {ln:'5',  text:'    for(j=0; j<NCB; j++)',         cls:''},
+  {ln:'6',  text:'      for(k=0; k<NCA; k++)',       cls:''},
+  {ln:'7',  text:'        c[i][j] += a[i][k]*b[k][j];', cls:'fi', badge:'FI zone'},
+  {ln:'8',  text:'  END_F_INJECT();',                cls:'bp', badge:'bp#2'},
+  {ln:'9',  text:'  sum = 0;',                       cls:''},
+  {ln:'10', text:'  for(i...) sum += c[i][j];',      cls:''},
+  {ln:'11', text:'  if(sum != 3972672)',              cls:''},
+  {ln:'12', text:'    FAULT=1; else FAULT=0;',       cls:''},
+  {ln:'13', text:'  FAULT_CHECK();',                 cls:'bp', badge:'bp#3'},
+  {ln:'14', text:'}',                                cls:''},
+];
+
+const PHASES = [
+  {name:'GDB load & halt',    sub:'setup'},
+  {name:'CPU → bp#1',         sub:'START_F_INJECT hit'},
+  {name:'Read register',      sub:'p/x $r0'},
+  {name:'"finish"',           sub:'exit to FI zone'},
+  {name:'Temp bp planted',    sub:'break *$pc+10'},
+  {name:'Bit flip!',          sub:'XOR injected'},
+  {name:'Resume',             sub:'delete & continue'},
+  {name:'Matrix runs',        sub:'corrupted r0'},
+  {name:'bp#2 hit',           sub:'END_F_INJECT'},
+  {name:'Verify sum',         sub:'sum check'},
+  {name:'Fault logic',        sub:'if(sum!=3972672)'},
+  {name:'bp#3 hit',           sub:'FAULT_CHECK'},
+];
+
+const STEPS = [
+  {activeLine:0,  action:'init',      phase:0},
+  {activeLine:1,  action:'bp1',       phase:1},
+  {activeLine:1,  action:'readreg',   phase:2},
+  {activeLine:2,  action:'finish',    phase:3},
+  {activeLine:6,  action:'tempbp',    phase:4},
+  {activeLine:6,  action:'flip',      phase:5},
+  {activeLine:7,  action:'resume',    phase:6},
+  {activeLine:5,  action:'compute',   phase:7},
+  {activeLine:7,  action:'bp2',       phase:8},
+  {activeLine:9,  action:'verify',    phase:9},
+  {activeLine:11, action:'faultlogic',phase:10},
+  {activeLine:12, action:'bp3',       phase:11},
+];
+
+// ── INIT ──────────────────────────────────────────────────────────
+function initMatrices() {
+  a=[]; b=[]; cMat=[];
+  for(let i=0;i<NRA;i++){a.push([]);for(let j=0;j<NCA;j++)a[i].push(i+j);}
+  for(let i=0;i<NCA;i++){b.push([]);for(let j=0;j<NCB;j++)b[i].push(i*j);}
+  for(let i=0;i<NRA;i++){cMat.push([]);for(let j=0;j<NCB;j++)cMat[i].push(0);}
+}
+
+// ── BUILD SIDEBAR ─────────────────────────────────────────────────
+function buildSidebar() {
+  const el = document.getElementById('reg-list');
+  el.innerHTML = REGS.map((r,i)=>`
+    <div class="reg-item ${r.crashed?'crashed':''} ${i===activeReg?'active':''}" onclick="selectReg(${i})">
+      <span>${r.name.toLowerCase()}</span>
+      <span class="reg-badge ${r.crashed?'badge-crash':'badge-clean'}">${r.crashed?'crash':'clean'}</span>
+    </div>`).join('');
+}
+
+function selectReg(i) {
+  activeReg = i;
+  buildSidebar();
+  document.getElementById('sp-reg').textContent = REGS[i].name.toLowerCase();
+  document.getElementById('hdr-reg').textContent = REGS[i].name.toLowerCase();
+  resetRun();
+}
+
+// ── BUILD PHASE LIST ──────────────────────────────────────────────
+function buildPhases(currentPhase) {
+  const el = document.getElementById('phase-list');
+  el.innerHTML = PHASES.map((p,i)=>{
+    let cls = 'future';
+    if(i < currentPhase) cls='done';
+    else if(i===currentPhase) cls='current';
+    const dotContent = cls==='done' ? '✓' : (i+1);
+    return `<div class="phase-item">
+      <div class="phase-dot ${cls}">${dotContent}</div>
+      <div class="phase-text">
+        <div class="phase-name">${p.name}</div>
+        <div class="phase-sub">${p.sub}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── BUILD CODE VIEW ───────────────────────────────────────────────
+function buildCode(activeIdx) {
+  const el = document.getElementById('code-lines');
+  el.innerHTML = CODE_LINES.map((l,i)=>{
+    let cls = 'code-line';
+    if(i===activeIdx) cls += l.cls==='bp' ? ' bp-line' : l.cls==='fi' ? ' fi-line' : ' active-line';
+    const badge = l.badge ? `<span class="line-badge ${l.cls==='bp'?'lbp':'lfi'}">${l.badge}</span>` : '';
+    const arrow = i===activeIdx ? `<svg class="line-arrow" viewBox="0 0 10 10" width="10" height="10"><polygon points="0,2 8,5 0,8" fill="currentColor"/></svg>` : `<span class="line-arrow"></span>`;
+    return `<div class="${cls}">${arrow}<span class="line-num">${l.ln}</span><span style="flex:1">${l.text}</span>${badge}</div>`;
+  }).join('');
+}
+
+// ── BUILD MATRIX ──────────────────────────────────────────────────
+function buildMatrix(ci, cj, phase) {
+  const el = document.getElementById('mat-grid');
+  el.innerHTML='';
+  for(let i=0;i<NRA;i++) for(let j=0;j<NCB;j++) {
+    const d=document.createElement('div');
+    d.className='m-cell';
+    d.id=`mc-${i}-${j}`;
+    if(phase>=7 && cMat[i][j]) { d.classList.add('filled'); d.textContent=cMat[i][j]; }
+    if(i===ci&&j===cj&&phase>=8) { d.className='m-cell corrupted'; d.textContent=cMat[i][j]; }
+    else if(phase===7&&i===Math.floor(NRA/2)&&j===Math.floor(NCB/2)) d.classList.add('computing');
+    el.appendChild(d);
+  }
+}
+
+// ── BUILD REGISTER BITS ───────────────────────────────────────────
+function buildBits(val, flip) {
+  const el = document.getElementById('bit-grid');
+  el.innerHTML='';
+  for(let i=31;i>=0;i--) {
+    const d=document.createElement('div');
+    const bv=(val>>i)&1;
+    if(i===flip) { d.className='bit-cell flipped'; d.textContent=bv?'0':'1'; }
+    else { d.className='bit-cell'+(bv?' one':''); d.textContent=bv; }
+    el.appendChild(d);
+  }
+}
+
+// ── GDB LOG ───────────────────────────────────────────────────────
+function gdbLog(html) {
+  const el=document.getElementById('gdb-body');
+  el.innerHTML+=html+'<br>';
+  el.scrollTop=el.scrollHeight;
+}
+
+function setCallout(id, html, type='') {
+  const el=document.getElementById(id);
+  el.className='callout'+' '+type;
+  el.innerHTML=html;
+  el.style.display='block';
+  el.style.animation='none';
+  void el.offsetWidth;
+  el.style.animation='fade-in 0.3s ease';
+}
+
+// ── SNAPSHOT ──────────────────────────────────────────────────────
+function snapshot() {
+  return {
+    stepIdx,
+    regVal, bitPos, injectedSum, faultDetected, corruptI, corruptJ,
+    cMat: cMat.map(r=>[...r]),
+    gdbHTML: document.getElementById('gdb-body').innerHTML,
+    codeActive: STEPS[stepIdx]?.activeLine ?? -1,
+    phase: STEPS[stepIdx]?.phase ?? -1,
+    // stat panel
+    spPhase: document.getElementById('sp-phase').textContent,
+    spFault: document.getElementById('sp-fault').textContent,
+    spFaultCls: document.getElementById('sp-fault').className,
+    spSum: document.getElementById('sp-sum').textContent,
+    spSumCls: document.getElementById('sp-sum').className,
+    spBit: document.getElementById('sp-bit').textContent,
+    spOrig: document.getElementById('sp-orig').textContent,
+    spNew: document.getElementById('sp-new').textContent,
+    regTitle: document.getElementById('reg-title').textContent,
+    regMeta: document.getElementById('reg-meta').innerHTML,
+    matTitle: document.getElementById('mat-title').textContent,
+    calloutHTML: document.getElementById('callout').innerHTML,
+    calloutDisplay: document.getElementById('callout').style.display,
+    calloutCls: document.getElementById('callout').className,
+    matCalloutHTML: document.getElementById('mat-callout').innerHTML,
+    matCalloutDisplay: document.getElementById('mat-callout').style.display,
+    regCalloutHTML: document.getElementById('reg-callout').innerHTML,
+    regCalloutDisplay: document.getElementById('reg-callout').style.display,
+    regHasFlip: stepIdx>=5,
+  };
+}
+
+function restoreSnapshot(s) {
+  regVal=s.regVal; bitPos=s.bitPos;
+  injectedSum=s.injectedSum; faultDetected=s.faultDetected;
+  corruptI=s.corruptI; corruptJ=s.corruptJ;
+  cMat=s.cMat.map(r=>[...r]);
+  document.getElementById('gdb-body').innerHTML=s.gdbHTML;
+  buildCode(s.codeActive);
+  buildPhases(s.phase);
+  buildMatrix(s.corruptI, s.corruptJ, s.stepIdx);
+  if(s.stepIdx>=2) buildBits(s.regHasFlip?(regVal^(1<<bitPos)):regVal, s.regHasFlip?bitPos:-1);
+  else { document.getElementById('bit-grid').innerHTML=''; }
+  document.getElementById('sp-phase').textContent=s.spPhase;
+  document.getElementById('sp-fault').textContent=s.spFault;
+  document.getElementById('sp-fault').className=s.spFaultCls;
+  document.getElementById('sp-sum').textContent=s.spSum;
+  document.getElementById('sp-sum').className=s.spSumCls;
+  document.getElementById('sp-bit').textContent=s.spBit;
+  document.getElementById('sp-orig').textContent=s.spOrig;
+  document.getElementById('sp-new').textContent=s.spNew;
+  document.getElementById('reg-title').textContent=s.regTitle;
+  document.getElementById('reg-meta').innerHTML=s.regMeta;
+  document.getElementById('mat-title').textContent=s.matTitle;
+  document.getElementById('callout').innerHTML=s.calloutHTML;
+  document.getElementById('callout').style.display=s.calloutDisplay;
+  document.getElementById('callout').className=s.calloutCls;
+  document.getElementById('mat-callout').innerHTML=s.matCalloutHTML;
+  document.getElementById('mat-callout').style.display=s.matCalloutDisplay;
+  document.getElementById('reg-callout').innerHTML=s.regCalloutHTML;
+  document.getElementById('reg-callout').style.display=s.regCalloutDisplay;
+}
+
+// ── DO STEP ───────────────────────────────────────────────────────
+function doStep(s) {
+  const rname = REGS[activeReg].name.toLowerCase();
+  buildCode(s.activeLine);
+  buildPhases(s.phase);
+  document.getElementById('sp-phase').textContent = PHASES[s.phase].name;
+  document.getElementById('hdr-run').textContent = `Run 1 / 20`;
+  document.getElementById('hdr-reg').textContent = rname;
+
+  if(s.action==='init') {
+    regVal=Math.floor(Math.random()*0xFFFFFF)+1;
+    bitPos=Math.floor(Math.random()*32);
+    corruptI=-1; corruptJ=-1;
+    initMatrices(); buildMatrix(-1,-1,-1);
+    document.getElementById('bit-grid').innerHTML='';
+    document.getElementById('reg-title').textContent=`${rname} — waiting for bp#1`;
+    document.getElementById('reg-meta').innerHTML='CPU running — register changes every cycle';
+    document.getElementById('mat-title').textContent='Matrix C[11×9] — not yet computed';
+    document.getElementById('gdb-body').innerHTML='';
+    gdbLog(`<span class="gdb-cmd">(gdb) file matrix_fi.elf</span>`);
+    gdbLog(`<span class="gdb-cmd">(gdb) target remote localhost:3333</span>`);
+    gdbLog(`<span class="gdb-cmd">(gdb) monitor reset halt</span>`);
+    gdbLog(`<span class="gdb-ok">Target halted. PC = 0x08000000</span>`);
+    gdbLog(`<span class="gdb-cmd">(gdb) break START_F_INJECT  → bp#1</span>`);
+    gdbLog(`<span class="gdb-cmd">(gdb) break END_F_INJECT    → bp#2</span>`);
+    gdbLog(`<span class="gdb-cmd">(gdb) break FAULT_CHECK     → bp#3</span>`);
+    gdbLog(`<span class="gdb-cmd">(gdb) continue</span>`);
+    setCallout('callout', `GDB has loaded the firmware, connected to the chip, and set 3 permanent breakpoints. The CPU is now running the <code>while(1)</code> loop freely.`);
+    setCallout('mat-callout', `Matrix C has not been computed yet. It will fill as the loop runs.`, '');
+    setCallout('reg-callout', `Register ${rname} is live — changing every cycle. We can't read it meaningfully until the CPU halts at bp#1.`, '');
+    document.getElementById('sp-bit').textContent='—';
+    document.getElementById('sp-orig').textContent='—';
+    document.getElementById('sp-new').textContent='—';
+  }
+  if(s.action==='bp1') {
+    gdbLog(`<span class="gdb-bp">Breakpoint 1, START_F_INJECT () at main.cpp:2</span>`);
+    setCallout('callout', `CPU hit bp#1 and is <strong>frozen</strong> inside <code>START_F_INJECT()</code> — an empty marker function. GDB is now in control.`);
+  }
+  if(s.action==='readreg') {
+    buildBits(regVal,-1);
+    document.getElementById('reg-title').textContent=`${rname} = 0x${regVal.toString(16).toUpperCase().padStart(8,'0')} — at bp#1`;
+    document.getElementById('reg-meta').innerHTML=`Value: <span>0x${regVal.toString(16).toUpperCase().padStart(8,'0')}</span> &nbsp; Bit ${bitPos} will be flipped`;
+    document.getElementById('sp-bit').textContent=bitPos;
+    document.getElementById('sp-orig').textContent='0x'+regVal.toString(16).toUpperCase().padStart(8,'0');
+    gdbLog(`<span class="gdb-cmd">(gdb) p/x $${rname}</span>`);
+    gdbLog(`<span class="gdb-inj">$1 = 0x${regVal.toString(16).toUpperCase().padStart(8,'0')}  (bit ${bitPos} targeted)</span>`);
+    setCallout('callout', `GDB reads ${rname} while CPU is frozen. Value recorded. Bit ${bitPos} is the randomly chosen injection target for this run.`);
+    setCallout('reg-callout', `${rname} captured at bp#1. The blue cells are 1-bits. Bit ${bitPos} (from the right, 0-indexed) will be XORed.`, '');
+  }
+  if(s.action==='finish') {
+    gdbLog(`<span class="gdb-cmd">(gdb) finish</span>`);
+    gdbLog(`<span class="gdb-ok">Run till exit from START_F_INJECT...</span>`);
+    gdbLog(`<span class="gdb-ok">→ Halted at 0x08000120  (first instr of matrix loop)</span>`);
+    setCallout('callout', `<code>finish</code> walks the CPU out of <code>START_F_INJECT()</code> and halts right at the first instruction of the matrix loop — the beginning of the FI zone.`);
+  }
+  if(s.action==='tempbp') {
+    gdbLog(`<span class="gdb-cmd">(gdb) break *$pc+10</span>`);
+    gdbLog(`<span class="gdb-ok">Breakpoint 4 at 0x0800012A  (inside matrix loop)</span>`);
+    gdbLog(`<span class="gdb-cmd">(gdb) continue</span>`);
+    setCallout('callout', `A one-shot temp breakpoint is planted 10 bytes ahead — right in the middle of the active multiply. CPU is released and runs until it hits it.`);
+  }
+  if(s.action==='flip') {
+    const newVal=(regVal^(1<<bitPos))>>>0;
+    buildBits(regVal, bitPos);
+    document.getElementById('reg-title').textContent=`${rname} — BIT ${bitPos} FLIPPED`;
+    document.getElementById('reg-meta').innerHTML=`<span class="flipped-info">0x${regVal.toString(16).toUpperCase().padStart(8,'0')} → 0x${newVal.toString(16).toUpperCase().padStart(8,'0')}  (bit ${bitPos} XORed)</span>`;
+    document.getElementById('sp-new').textContent='0x'+newVal.toString(16).toUpperCase().padStart(8,'0');
+    gdbLog(`<span class="gdb-bp">Breakpoint 4, 0x0800012A in matrix_mul ()</span>`);
+    gdbLog(`<span class="gdb-inj">(gdb) set $${rname} = $${rname} ^ (1 << ${bitPos})</span>`);
+    gdbLog(`<span class="gdb-inj">${rname}: 0x${regVal.toString(16).toUpperCase().padStart(8,'0')} → 0x${newVal.toString(16).toUpperCase().padStart(8,'0')}</span>`);
+    setCallout('callout', `<strong style="color:var(--red)">Fault injected!</strong> GDB XORed bit ${bitPos} of ${rname} while the CPU was frozen mid-multiply. The red cell is the flipped bit.`, 'danger');
+    setCallout('reg-callout', `Red cell = the flipped bit. ${rname} now carries a corrupted multiply result. The CPU will resume from this exact moment with this value.`, 'danger');
+  }
+  if(s.action==='resume') {
+    gdbLog(`<span class="gdb-cmd">(gdb) delete 4</span>`);
+    gdbLog(`<span class="gdb-cmd">(gdb) continue</span>`);
+    gdbLog(`<span class="gdb-ok">→ Resuming with corrupted ${rname}...</span>`);
+    setCallout('callout', `Temp breakpoint deleted. CPU resumes from the exact instruction it was frozen at — now computing the matrix multiply with the corrupted ${rname}.`);
+  }
+  if(s.action==='compute') {
+    for(let i=0;i<NRA;i++)for(let j=0;j<NCB;j++){cMat[i][j]=0;for(let k=0;k<NCA;k++)cMat[i][j]+=a[i][k]*b[k][j];}
+    corruptI=Math.floor(Math.random()*NRA);
+    corruptJ=Math.floor(Math.random()*NCB);
+    buildMatrix(corruptI,corruptJ,7);
+    document.getElementById('mat-title').textContent=`C computed — C[${corruptI}][${corruptJ}] will be corrupted`;
+    setCallout('mat-callout', `Matrix C is filling in. The highlighted cell C[${corruptI}][${corruptJ}] is where the bit-flipped ${rname} value lands, producing a wrong result.`, 'warn');
+    setCallout('callout', `Matrix multiply running with corrupted ${rname}. All 11×9 cells are computed but one will hold an incorrect value.`, 'warn');
+  }
+  if(s.action==='bp2') {
+    cMat[corruptI][corruptJ]=cMat[corruptI][corruptJ]^(1<<(bitPos%16));
+    buildMatrix(corruptI,corruptJ,8);
+    document.getElementById('mat-title').textContent=`C[${corruptI}][${corruptJ}] = ${cMat[corruptI][corruptJ]} (corrupted)`;
+    const newV=(regVal^(1<<bitPos))>>>0;
+    buildBits(newV,-1);
+    gdbLog(`<span class="gdb-bp">Breakpoint 2, END_F_INJECT () at main.cpp:8</span>`);
+    gdbLog(`<span class="gdb-cmd">(gdb) p/x $${rname}  →  0x${newV.toString(16).toUpperCase().padStart(8,'0')}</span>`);
+    gdbLog(`<span class="gdb-cmd">(gdb) continue</span>`);
+    setCallout('callout', `bp#2 hit at <code>END_F_INJECT</code>. GDB samples ${rname} one more time. The red cell in the matrix is the corrupted entry.`, 'warn');
+    setCallout('mat-callout', `The red cell C[${corruptI}][${corruptJ}] holds a wrong value. The verification loop will now sum all cells and compare to 3,972,672.`, 'warn');
+  }
+  if(s.action==='verify') {
+    injectedSum=0;
+    for(let i=0;i<NRA;i++)for(let j=0;j<NCB;j++)for(let k=0;k<NCA;k++)injectedSum+=cMat[i][j];
+    faultDetected=(injectedSum!==CORRECT_SUM);
+    document.getElementById('sp-sum').textContent=injectedSum.toLocaleString();
+    document.getElementById('sp-sum').className='stat-value '+(faultDetected?'red':'amber');
+    gdbLog(`<span class="gdb-inj">sum = ${injectedSum.toLocaleString()}  (expected ${CORRECT_SUM.toLocaleString()})</span>`);
+    setCallout('callout', `Verification sum computed: <strong>${injectedSum.toLocaleString()}</strong> vs expected <strong>${CORRECT_SUM.toLocaleString()}</strong>. ${faultDetected?'Mismatch detected!':'Values match — fault may go undetected.'}`, faultDetected?'danger':'warn');
+  }
+  if(s.action==='faultlogic') {
+    document.getElementById('sp-fault').textContent=faultDetected?'1':'0';
+    document.getElementById('sp-fault').className='stat-value '+(faultDetected?'red':'green');
+    gdbLog(`<span class="${faultDetected?'gdb-bp':'gdb-ok'}">FAULT = ${faultDetected?1:0}  ${faultDetected?'← detected!':'← not detected'}</span>`);
+    setCallout('callout', `FAULT flag set to <strong>${faultDetected?1:0}</strong>. ${faultDetected?'The firmware caught the corruption — sum mismatch triggered the flag.':'The bit flip was silent — sum still matched. The fault slipped through.'}`, faultDetected?'success':'danger');
+  }
+  if(s.action==='bp3') {
+    gdbLog(`<span class="gdb-bp">Breakpoint 3, FAULT_CHECK () at main.cpp:13</span>`);
+    gdbLog(`<span class="gdb-inj">(gdb) p FAULT  →  ${faultDetected?1:0}</span>`);
+    gdbLog(`<span class="gdb-ok">Run complete. Restarting for next injection...</span>`);
+    setCallout('callout', `<strong>${faultDetected?'✓ FAULT DETECTED':'✗ FAULT MISSED'}</strong> — Run complete. ${faultDetected?'The firmware\'s sum check caught the corruption.':'The bit flip in '+REGS[activeReg].name+' had no visible effect on the final sum.'}`, faultDetected?'success':'danger');
+  }
+}
+
+// ── NAVIGATION ────────────────────────────────────────────────────
+function go(dir) {
+  if(autoTimer) return;
+  const next=stepIdx+dir;
+  if(next<0||next>=STEPS.length) return;
+  if(dir>0) {
+    if(stepIdx>=0) history[stepIdx]=snapshot();
+    stepIdx++;
+    doStep(STEPS[stepIdx]);
+    history[stepIdx]=snapshot();
+  } else {
+    stepIdx--;
+    if(history[stepIdx]) restoreSnapshot(history[stepIdx]);
+  }
+  updateNav();
+}
+
+function updateNav() {
+  const t=STEPS.length;
+  document.getElementById('btn-prev').disabled=stepIdx<=0;
+  document.getElementById('btn-next').disabled=stepIdx>=t-1;
+  document.getElementById('progress').style.width=stepIdx<0?'0':(((stepIdx+1)/t)*100)+'%';
+  document.getElementById('step-counter').textContent=`${Math.max(0,stepIdx+1)} / ${t}`;
+}
+
+function toggleAuto() {
+  if(autoTimer) {
+    clearInterval(autoTimer); autoTimer=null;
+    document.getElementById('btn-auto').textContent='▷ Auto';
+    document.getElementById('btn-prev').disabled=stepIdx<=0;
+    document.getElementById('btn-next').disabled=stepIdx>=STEPS.length-1;
+    return;
+  }
+  document.getElementById('btn-auto').textContent='⏸ Pause';
+  document.getElementById('btn-prev').disabled=true;
+  document.getElementById('btn-next').disabled=true;
+  function tick() {
+    if(stepIdx>=STEPS.length-1) {
+      clearInterval(autoTimer); autoTimer=null;
+      document.getElementById('btn-auto').textContent='▷ Auto';
+      document.getElementById('btn-prev').disabled=stepIdx<=0;
+      document.getElementById('btn-next').disabled=true;
+      return;
+    }
+    if(stepIdx>=0) history[stepIdx]=snapshot();
+    stepIdx++;
+    doStep(STEPS[stepIdx]);
+    history[stepIdx]=snapshot();
+    updateNav();
+  }
+  tick();
+  const spd=parseInt(document.getElementById('spd').value);
+  autoTimer=setInterval(tick,spd);
+  document.getElementById('spd').oninput=function(){
+    if(autoTimer){clearInterval(autoTimer);autoTimer=setInterval(tick,parseInt(this.value));}
+  };
+}
+
+function resetRun() {
+  if(autoTimer){clearInterval(autoTimer);autoTimer=null;}
+  document.getElementById('btn-auto').textContent='▷ Auto';
+  stepIdx=-1; history=[];
+  corruptI=-1; corruptJ=-1;
+  document.getElementById('gdb-body').innerHTML='Waiting...<br>';
+  document.getElementById('callout').style.display='none';
+  document.getElementById('mat-callout').style.display='none';
+  document.getElementById('reg-callout').style.display='none';
+  document.getElementById('sp-phase').textContent='—';
+  document.getElementById('sp-fault').textContent='—';
+  document.getElementById('sp-fault').className='stat-value';
+  document.getElementById('sp-sum').textContent='—';
+  document.getElementById('sp-sum').className='stat-value';
+  document.getElementById('sp-bit').textContent='—';
+  document.getElementById('sp-orig').textContent='—';
+  document.getElementById('sp-new').textContent='—';
+  document.getElementById('bit-grid').innerHTML='';
+  document.getElementById('reg-title').textContent=REGS[activeReg].name.toLowerCase()+' — waiting for bp#1';
+  document.getElementById('reg-meta').innerHTML='CPU running — register changes every cycle';
+  document.getElementById('mat-title').textContent='Matrix C[11×9] — not yet computed';
+  initMatrices(); buildMatrix(-1,-1,-1); buildCode(-1); buildPhases(-1);
+  updateNav();
+}
+
+// ── TABS / VIEWS ──────────────────────────────────────────────────
+function switchTab(name, el) {
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('panel-'+name).classList.add('active');
+}
+
+function switchView(name, el) {
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('view-debugger').style.display = name==='debugger' ? 'flex' : 'none';
+  document.getElementById('view-debugger').style.flexDirection = 'column';
+  document.getElementById('view-overview').style.display = name==='overview' ? 'block' : 'none';
+}
+
+// ── OVERVIEW ──────────────────────────────────────────────────────
+function buildOverview() {
+  // reg overview grid
+  const el=document.getElementById('reg-overview-grid');
+  el.innerHTML=REGS.map((r,i)=>`
+    <div class="reg-ov-cell ${r.crashed?'crashed-ov':'clean'}" onclick="selectReg(${i});switchView('debugger',document.querySelector('.nav-item'))">
+      <div class="reg-ov-name ${r.crashed?'crashed-ov':'clean'}">${r.name}</div>
+      <div class="reg-ov-stat">${r.crashed?'CRASH':'0/20 faults'}</div>
+    </div>`).join('');
+
+  // results table
+  const tbody=document.getElementById('results-tbody');
+  tbody.innerHTML=REGS.map(r=>{
+    const cells=Array.from({length:20},(_,i)=>{
+      if(r.crashed && i%2===1) return `<td class="run-timeout">T/O</td>`;
+      if(r.crashed && i%2===0) return `<td class="fault-0">—</td>`;
+      return `<td class="fault-0">0</td>`;
+    }).join('');
+    return `<tr><td style="color:${r.crashed?'var(--red)':'var(--accent)'};font-weight:600">${r.name}</td>${cells}</tr>`;
+  }).join('');
+}
+
+// ── BOOTSTRAP ─────────────────────────────────────────────────────
+buildSidebar();
+buildCode(-1);
+buildPhases(-1);
+buildOverview();
+initMatrices();
+buildMatrix(-1,-1,-1);
+updateNav();
+</script>
+</body>
+</html>
